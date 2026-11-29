@@ -2484,6 +2484,7 @@ small { color: var(--muted); }
  * No photos, logos or official marks — just CSS shapes, emoji and real names.
  * ========================================================================== */
 .ludo-shell {
+  touch-action: manipulation;
   --ludo-neon: #52ecd0;
   --ludo-red: #ff4d5e;
   --ludo-green: #2fe08a;
@@ -2528,6 +2529,8 @@ small { color: var(--muted); }
 .ludo-swatch.green { background: var(--ludo-green); }
 .ludo-swatch.yellow { background: var(--ludo-yellow); }
 .ludo-swatch.blue { background: var(--ludo-blue); }
+/* Phone-only controls; hidden until the small-screen breakpoint. */
+.ludo-board-toggle, .ludo-mobile-keys { display: none; }
 
 /* 6 × 6 corner bases with a four-key rack */
 .ludo-base-cell {
@@ -2873,24 +2876,98 @@ small { color: var(--muted); }
   .ludo-header .brand strong { font-size: 16px; }
   .ludo-header-meta { gap: 4px; }
   .ludo-header-meta .badge { font-size: 9px; padding: 3px 6px; }
-  .ludo-main { padding: 10px 8px 126px; }
-  .ludo-board-wrap { justify-content: flex-start; padding: 7px; }
-  .ludo-board { min-width: 560px; }
+  .ludo-main { padding: 10px 8px 182px; }
+  .ludo-board-wrap { justify-content: center; padding: 6px; overflow: hidden; }
+  /* Fit the whole 15 x 15 cross on a phone. DETAILS restores the
+     scrollable, full-label board with prices and owners. */
+  .ludo-board { width: 100%; min-width: 0; gap: 1px; padding: 3px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-cell-head span,
+  .ludo-board-wrap:not(.is-detail) .ludo-cell-owner,
+  .ludo-board-wrap:not(.is-detail) .ludo-cell-price,
+  .ludo-board-wrap:not(.is-detail) .ludo-cell-gap { display: none; }
+  .ludo-board-wrap:not(.is-detail) .ludo-cell { padding: 1px; border-radius: 3px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-cell-head { justify-content: center; }
+  .ludo-board-wrap:not(.is-detail) .ludo-cell-head b { font-size: 10px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-cell-tokens { right: 1px; bottom: 1px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-mini-token,
+  .ludo-board-wrap:not(.is-detail) .ludo-mini-count {
+    width: 11px; height: 11px; min-width: 11px; font-size: 6px;
+  }
+  .ludo-board-wrap:not(.is-detail) .ludo-base-cell { padding: 3px; gap: 2px; border-width: 1px; border-radius: 6px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-base-cell::before { inset: 2px; border-radius: 4px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-base-avatar { width: 17px; height: 17px; font-size: 10px; border-radius: 4px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-base-copy b { font-size: 9px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-base-copy small,
+  .ludo-board-wrap:not(.is-detail) .ludo-base-extra,
+  .ludo-board-wrap:not(.is-detail) .ludo-rack-token b { display: none; }
+  .ludo-board-wrap:not(.is-detail) .ludo-base-rack { gap: 2px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-rack-token { padding: 2px; border-radius: 4px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-rack-token i { width: 6px; height: 6px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-center-cell span { font-size: 13px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-center-cell small { font-size: 5px; }
+  .ludo-board-wrap:not(.is-detail) .ludo-center-cell b { font-size: 11px; }
+  .ludo-board-wrap.is-detail { overflow-x: auto; justify-content: flex-start; }
+  .ludo-board-wrap.is-detail .ludo-board { width: 560px; min-width: 560px; }
+  .ludo-board-caption { justify-content: flex-start; }
+  .ludo-board-toggle {
+    display: inline-flex; align-items: center; justify-content: center; margin-left: auto;
+    padding: 4px 9px; border-radius: 7px; cursor: pointer;
+    font-family: var(--font-display); font-size: 9px; letter-spacing: .12em;
+    color: var(--ludo-neon); background: rgba(82,236,208,.08);
+    border: 1px solid rgba(82,236,208,.45);
+  }
   .ludo-side { grid-template-columns: 1fr; }
-  .ludo-actionbar { width: calc(100vw - 16px); padding: 9px 10px; }
-  .ludo-action-copy strong { font-size: 15px; }
-  .ludo-action-primary { min-width: 150px; padding: 12px 10px; font-size: 11px; }
-  .ludo-action-secondary { min-width: 78px; padding: 12px 9px; font-size: 10px; }
+  .ludo-actionbar {
+    width: calc(100vw - 16px); padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    flex-direction: column; align-items: stretch; text-align: left;
+  }
+  .ludo-action-copy strong, .ludo-action-copy small { white-space: normal; }
+  .ludo-action-copy strong { font-size: 14px; }
+  .ludo-action-copy small { font-size: 9px; }
+  .ludo-mobile-keys {
+    display: flex; gap: 6px; width: 100%; overflow-x: auto; padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .ludo-mobile-keys::-webkit-scrollbar { display: none; }
+  .ludo-mobile-key {
+    flex: 1 0 82px; min-width: 82px; min-height: 48px; padding: 5px 6px;
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+    border-radius: 8px; cursor: pointer; text-align: left;
+    background: rgba(4,12,20,.76); color: #e7f3fb;
+    border: 1px solid color-mix(in srgb, var(--role) 55%, transparent);
+  }
+  .ludo-mobile-key > span {
+    font-family: var(--font-display); font-size: 8px; letter-spacing: .1em; color: var(--role);
+  }
+  .ludo-mobile-key b {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 10px; line-height: 1.2;
+  }
+  .ludo-mobile-key em { font-size: 8px; font-style: normal; color: var(--ludo-neon); }
+  .ludo-mobile-key.is-selected {
+    border-color: var(--ludo-neon); background: rgba(82,236,208,.14);
+    box-shadow: 0 0 12px rgba(82,236,208,.25);
+  }
+  .ludo-mobile-key.is-done { opacity: .7; border-color: #ffe9ad; }
+  .ludo-action-buttons { justify-content: stretch; }
+  .ludo-action-primary { flex: 1; padding: 12px 10px; font-size: 11px; }
+  .ludo-action-secondary { min-width: 88px; padding: 12px 9px; font-size: 10px; }
   .ludo-landing-grid, .ludo-lobby-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 460px) {
   .ludo-header-meta .badge:nth-child(n+4) { display: none; }
-  .ludo-actionbar { flex-direction: column; align-items: stretch; text-align: center; }
+  .ludo-actionbar { text-align: center; }
   .ludo-action-buttons { justify-content: center; }
   .ludo-action-primary, .ludo-action-secondary, .ludo-action-status { flex: 1; }
+  .ludo-mobile-key { flex-basis: 76px; min-width: 76px; }
   .ludo-landing-settings { grid-template-columns: 1fr; }
   .ludo-legend-row { grid-template-columns: 18px 80px minmax(0, 1fr); }
   .ludo-modal-foot { flex-direction: column; align-items: stretch; }
   .ludo-modal-foot .btn { width: 100%; }
+}
+@media (max-width: 360px) {
+  .ludo-mobile-key { flex-basis: 66px; min-width: 66px; padding: 4px; }
+  .ludo-mobile-key b { font-size: 9px; }
+  .ludo-board-caption { gap: 4px 8px; }
 }
 

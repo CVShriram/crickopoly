@@ -188,6 +188,7 @@ export function LudoCricketScreen() {
   const [selectedKeyId, setSelectedKeyId] = useState('')
   const [flash, setFlash] = useState<LudoLandingView | null>(null)
   const [toast, setToast] = useState('')
+  const [boardDetail, setBoardDetail] = useState(false)
   const toastTimer = useRef<number | null>(null)
   const rollRef = useRef<() => void>(() => {})
   const selectRef = useRef<(id: string) => void>(() => {})
@@ -611,13 +612,17 @@ export function LudoCricketScreen() {
       </header>
 
       <main className="ludo-main">
-        <section className="ludo-board-wrap" aria-label="Ludo Cricket board">
+        <section className={`ludo-board-wrap ${boardDetail ? 'is-detail' : ''}`} aria-label="Ludo Cricket board">
           <div className="ludo-board">{boardCells}</div>
           <div className="ludo-board-caption">
             <span><i className="ludo-swatch red" /> RED · 0</span>
             <span><i className="ludo-swatch green" /> GREEN · 13</span>
             <span><i className="ludo-swatch yellow" /> YELLOW · 26</span>
             <span><i className="ludo-swatch blue" /> BLUE · 39</span>
+            <button type="button" className="ludo-board-toggle" aria-pressed={boardDetail}
+              onClick={() => setBoardDetail(value => !value)}>
+              {boardDetail ? 'FIT BOARD' : 'DETAILS'}
+            </button>
           </div>
         </section>
 
@@ -742,6 +747,28 @@ export function LudoCricketScreen() {
       </main>
 
       <div className="ludo-actionbar">
+        {myKeys.length > 0 && state && !finished && (
+          <div className="ludo-mobile-keys" aria-label="Pick a key">
+            {myKeys.map(key => {
+              const selected = key.id === selectedKeyId
+              const done = num(key.distance) >= 58
+              return (
+                <button
+                  key={key.id}
+                  type="button"
+                  className={`ludo-mobile-key ${selected ? 'is-selected' : ''} ${done ? 'is-done' : ''}`}
+                  style={{ '--role': key.kind === 'bowler' ? '#ff6b7a' : '#2fe08a' } as React.CSSProperties}
+                  aria-pressed={selected}
+                  onClick={() => setSelectedKeyId(key.id)}
+                >
+                  <span>{roleTag(key.kind)}</span>
+                  <b>{key.name}</b>
+                  <em>{progressLabel(key, gateFor(key.owner))}</em>
+                </button>
+              )
+            })}
+          </div>
+        )}
         <div className="ludo-action-copy"><strong>{prompt}</strong><small>{hint}</small></div>
         <div className="ludo-action-buttons">
           {app.session && state && !finished && (
