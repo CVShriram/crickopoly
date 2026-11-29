@@ -1,3 +1,5 @@
+> **Legacy ruleset:** This document describes the retired Strategy League (ruleset 8). Live games now use [Ludo Cricket Monopoly (ruleset 9)](LUDO_CRICKET_RULES.md).
+
 # Crickopoly: Strategy League (ruleset 8)
 
 Monopoly's board and buying, but every meeting with a rival is a **cricket decision**, not a fixed rent.

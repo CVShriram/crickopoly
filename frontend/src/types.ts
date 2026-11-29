@@ -1078,3 +1078,175 @@ export interface StrategyLobby {
   gamedata?: StrategyGameData
   [key: string]: unknown
 }
+
+/* ------------------------------------------------------------------------- *
+ * Ludo Cricket Monopoly (ruleset 9) — additive view types.
+ * The legacy / earlier ruleset interfaces above are intentionally untouched.
+ * These shapes describe the 15×15 Ludo snapshot consumed by the new UI:
+ * four keys per manager racing around 52 buyable blocks and eight specials.
+ * ------------------------------------------------------------------------- */
+
+export type LudoBlockKind = 'bowler' | 'batsman' | 'special'
+export type LudoKeyKind = 'bowler' | 'batsman'
+export type LudoSpecial =
+  | 'cash' | 'runs' | 'free_hit' | 'shortcut'
+  | 'wicket_trap' | 'recovery' | 'tax' | 'ghost'
+  | string
+
+export interface LudoCoord { row: number; col: number }
+export interface LudoTrackCell extends LudoCoord { pos: number }
+
+export interface LudoBoard {
+  track: LudoTrackCell[]
+  /** Entry → final square for each seat. Cells use board coordinates. */
+  homes: Record<string, Array<LudoCoord | [number, number]>>
+  /** Track index of each manager's gate, in seat order. */
+  starts: number[]
+  center: LudoCoord
+}
+
+export interface LudoBlock {
+  pos: number
+  kind: LudoBlockKind
+  special?: LudoSpecial | null
+  price?: number
+  owner?: string | null
+  name?: string
+  icon?: string
+  [key: string]: unknown
+}
+
+export interface LudoKey {
+  id: string
+  owner: string
+  kind: LudoKeyKind
+  name: string
+  rating?: number
+  /** -1 base · 0..51 track · 52..57 home column · 58 done. */
+  distance: number
+  [key: string]: unknown
+}
+
+export interface LudoManager {
+  id: string
+  name: string
+  avatar?: string
+  color: string
+  is_bot?: boolean
+  is_host?: boolean
+  difficulty?: string
+  fc: number
+  runs: number
+  wickets: number
+  max_wickets?: number
+  broke?: boolean
+  out?: boolean
+  keys?: string[]
+  finished_keys?: number | string[]
+  extra_rolls?: number
+  [key: string]: unknown
+}
+
+export interface LudoPending {
+  type: 'buy' | string
+  pid?: string
+  pos?: number
+  price?: number
+  kind?: LudoBlockKind
+  [key: string]: unknown
+}
+
+export interface LudoLanding {
+  pid?: string
+  key_id?: string
+  pos?: number
+  block_kind?: LudoBlockKind | string
+  special?: LudoSpecial | null
+  effect?: unknown
+  capture?: boolean | unknown
+  [key: string]: unknown
+}
+
+export interface LudoStanding {
+  id: string
+  name: string
+  avatar?: string
+  color: string
+  keys_home: number
+  runs: number
+  fc: number
+  wickets: number
+  rank: number
+  [key: string]: unknown
+}
+
+export interface LudoLastEvent {
+  type?: string
+  text?: string
+  [key: string]: unknown
+}
+
+export interface LudoLogEntry {
+  text?: string
+  type?: string
+  kind?: string
+  [key: string]: unknown
+}
+
+export interface LudoGameData {
+  players: PlayerData[]
+  rules?: Record<string, unknown>
+  [key: string]: unknown
+}
+
+export interface LudoState {
+  room_id?: string
+  code: string
+  host_id?: string
+  ruleset?: number
+  started: boolean
+  finished: boolean
+  phase: 'roll' | 'over' | string
+  turn: number
+  order: string[]
+  turn_index?: number
+  current_player_id: string | null
+  dice: number | null
+  rolled: boolean
+  extra_rolls?: number | Record<string, number>
+  board: LudoBoard
+  blocks: Record<string, LudoBlock>
+  managers: Record<string, LudoManager>
+  keys: Record<string, LudoKey>
+  pending: LudoPending | null
+  specials?: Record<string, unknown> | unknown[]
+  last_event?: LudoLastEvent | null
+  last_landing?: LudoLanding | null
+  settings?: Record<string, unknown>
+  data_overrides?: Record<string, unknown>
+  log?: LudoLogEntry[]
+  events?: LudoLogEntry[]
+  winner_id?: string | null
+  standings: LudoStanding[]
+  gamedata?: LudoGameData
+  you?: string
+  members?: LobbyMember[]
+  [key: string]: unknown
+}
+
+export interface LudoLobby {
+  room_id?: string
+  code: string
+  host_id: string
+  phase: 'lobby'
+  started: false
+  finished?: boolean
+  ruleset?: number
+  members: LobbyMember[]
+  settings: Record<string, unknown>
+  you?: string
+  gamedata?: LudoGameData
+  data_overrides?: Record<string, unknown>
+  last_event?: LudoLastEvent | null
+  [key: string]: unknown
+}

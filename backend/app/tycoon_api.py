@@ -1,8 +1,8 @@
-"""HTTP + WebSocket API for Cricket Strategy League (ruleset 8).
+"""HTTP + WebSocket API for Ludo Cricket Monopoly (ruleset 9).
 
 Registered as /api/fg in main.py, keeping the same room codes, sessions, save
-table and socket envelope while replacing the previous ruleset with Monopoly
-board play and one-ball cricket contests.
+table and socket envelope while replacing the previous ruleset with a Ludo
+cross, four cricketer keys per manager and buyable blocks.
 """
 
 from __future__ import annotations
@@ -20,10 +20,10 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
 from . import persistence as db
-from .game import data52, strategymonopoly as tycoon
+from .game import data52, ludocricketmonopoly as tycoon
 
 FG = "/api/fg"
-router = APIRouter(prefix=FG, tags=["crickopoly-strategy-league"])
+router = APIRouter(prefix=FG, tags=["crickopoly-ludo-cricket-monopoly"])
 
 
 # ---------------------------------------------------------------------------
@@ -102,8 +102,10 @@ def saved_summaries() -> list[dict]:
     rows = []
     for data in _rows():
         state = data.get("state") or {}
-        franchises = state.get("franchises") or {}
+        managers = state.get("managers") or {}
         turns = _int_or(state.get("turn"), 1)
+        names = [m.get("name", "") for m in managers.values()]
+        keys = state.get("keys") or {}
         rows.append({
             "code": data.get("code", ""),
             "room_id": data.get("room_id", ""),
@@ -113,12 +115,16 @@ def saved_summaries() -> list[dict]:
             "phase": state.get("phase", "lobby"),
             "turn": turns,
             "turns": turns,
-            "laps": _int_or(state.get("laps"), 0),
-            "properties": len(state.get("properties") or {}),
+            "keys_home": sum(
+                1 for key in keys.values() if int(key.get("distance", -1) or -1) == 58),
+            "blocks_owned": sum(
+                1 for block in (state.get("blocks") or {}).values() if block.get("owner")),
             "finished": bool(state.get("finished")),
             "winner_id": state.get("winner_id"),
-            "winner_name": (franchises.get(state.get("winner_id"), {}) or {}).get("name"),
-            "franchises": [f.get("name", "") for f in franchises.values()],
+            "winner_name": (managers.get(state.get("winner_id"), {}) or {}).get("name"),
+            "managers": names,
+            # Legacy field name retained for saved-room list compatibility.
+            "franchises": names,
         })
     return rows
 
@@ -136,11 +142,10 @@ def clean_settings(raw: dict | None) -> dict:
     raw = dict(raw or {})
     settings = dict(tycoon.DEFAULT_SETTINGS)
     settings.update(raw)
-    for key, low, high in (("max_players", 2, 6), ("laps", 2, 5)):
-        try:
-            settings[key] = max(low, min(high, int(settings[key])))
-        except (TypeError, ValueError):
-            settings[key] = tycoon.DEFAULT_SETTINGS[key]
+    try:
+        settings["max_players"] = max(2, min(6, int(settings["max_players"])))
+    except (TypeError, ValueError):
+        settings["max_players"] = tycoon.DEFAULT_SETTINGS["max_players"]
     return settings
 
 
@@ -149,28 +154,15 @@ def rules_payload(settings: dict | None = None) -> dict:
     settings = clean_settings(settings)
     return {
         "ruleset": tycoon.RULES_VERSION,
-        "laps": int(settings["laps"]),
         "min_players": 2,
         "max_players": 6,
-        "shots": list(tycoon.SHOT_IDS),
-        "plans": list(tycoon.PLAN_IDS),
+        "start_fc": _int_or(settings.get("start_fc"), tycoon.STARTING_FC),
+        "prices": {"bowler": tycoon.BOWLER_PRICE, "batsman": tycoon.BATSMAN_PRICE},
+        "specials": [
+            {"type": special, **dict(tycoon.SPECIALS[special])}
+            for special in tycoon.SPECIAL_ORDER
+        ],
     }
-
-
-def _conceal_choices(state: dict, viewer_id: str | None) -> None:
-    """Hide a submitted shot/plan from the other side until both are in."""
-    contest = state.get("contest")
-    if not isinstance(contest, dict):
-        return
-    visitor = str(contest.get("visitor", ""))
-    owner = str(contest.get("owner", ""))
-    both_in = bool(contest.get("visitor_shot")) and bool(contest.get("owner_plan"))
-    if both_in:
-        return
-    if contest.get("visitor_shot") and str(viewer_id) != visitor:
-        contest["visitor_shot"] = None
-    if contest.get("owner_plan") and str(viewer_id) != owner:
-        contest["owner_plan"] = None
 
 
 def _code() -> str:
@@ -210,10 +202,9 @@ class TycoonRoom:
                 "you": viewer_id, "data_overrides": overrides, "gamedata": gamedata,
             }
 
-        # Snapshots are copies: hiding a rival's hidden choice can never mutate
-        # the authoritative state used by the engine.
+        # Snapshots are copies so a viewer can never mutate the authoritative
+        # state used by the engine.
         state = deepcopy(self.state)
-        _conceal_choices(state, viewer_id)
         state["gamedata"] = gamedata
         state["standings"] = tycoon.standings(self.state)
         state["host_id"] = self.host_id
@@ -242,15 +233,17 @@ class TycoonManager:
                 state = data.get("state") or {}
                 room.lobby["settings"] = state.get("settings") or room.lobby["settings"]
                 room.lobby["data_overrides"] = state.get("data_overrides") or {}
-                for pid, f in (state.get("franchises") or {}).items():
+                for pid, manager in (state.get("managers") or {}).items():
                     room.members[pid] = {
-                        "id": pid, "name": f.get("name"), "avatar": f.get("avatar"),
-                        "color": f.get("color"), "is_host": pid == host_id,
-                        "is_bot": bool(f.get("is_bot")),
+                        "id": pid, "name": manager.get("name"), "avatar": manager.get("avatar"),
+                        "color": manager.get("color"), "is_host": pid == host_id,
+                        "is_bot": bool(manager.get("is_bot")),
                         "difficulty": (state.get("settings") or {}).get("difficulty", "medium"),
                         "ready": True,
                     }
             room.state = data.get("state")
+            if room.state:
+                tycoon.recompute_keys(room.state)
             self.rooms[room_id] = room
             self.codes[code] = room_id
 
@@ -263,7 +256,7 @@ class TycoonManager:
 
     def by_token(self, code: str, token: str) -> TycoonRoom:
         room = self.by_code(code)
-        valid = token in room.members or (room.state and token in room.state.get("franchises", {}))
+        valid = token in room.members or (room.state and token in room.state.get("managers", {}))
         if not valid:
             raise HTTPException(403, "Not a member of this room")
         return room
@@ -340,6 +333,7 @@ class TycoonManager:
         room.lobby["data_overrides"] = overrides or {}
         if room.state:
             room.state["data_overrides"] = deepcopy(room.lobby["data_overrides"])
+            tycoon.recompute_keys(room.state)
         _save(room)
         return room.snapshot(player_id)
 
@@ -352,7 +346,7 @@ class TycoonManager:
         if len(room.members) < 2:
             raise HTTPException(409, "Need at least two managers")
         room.state = tycoon.new_state(room.lobby, room.lobby.get("data_overrides"))
-        tycoon.add_log(room.state, "Roll, buy property and play the ball when rivals meet.", "game")
+        tycoon.add_log(room.state, "Roll a 6 to bring a key out; first four keys home wins.", "game")
         _save(room)
         return room.snapshot(player_id)
 
@@ -382,7 +376,7 @@ class TycoonHub:
         }
         dead: list[str] = []
         for pid, ws in list(self.connections.items()):
-            if pid not in room.members and not (room.state and pid in room.state.get("franchises", {})):
+            if pid not in room.members and not (room.state and pid in room.state.get("managers", {})):
                 continue
             update["state"] = room.snapshot(pid)
             update["you"] = pid
@@ -416,7 +410,7 @@ class TycoonHub:
                 return "AI managers added."
             if action == "start":
                 manager.start(room.code, pid)
-                return "Cricket Strategy League started."
+                return "Ludo Cricket Monopoly started."
             return "Action unavailable in the lobby."
 
         if action == "ping":
@@ -426,35 +420,16 @@ class TycoonHub:
             return "Player data updated."
         if action == "restart" and room.host_id == pid:
             manager.restart(room.code, pid)
-            return "Cricket Strategy League restarted."
+            return "Ludo Cricket Monopoly restarted."
         if state.get("finished") and action not in ("ping", "restart"):
-            raise ValueError("Cricket Strategy League is complete.")
+            raise ValueError("Ludo Cricket Monopoly is complete.")
 
         if action == "roll":
-            tycoon.roll(state, pid)
+            tycoon.roll(state, pid, payload.get("key_id"))
         elif action == "buy":
             tycoon.buy(state, pid)
         elif action == "decline":
             tycoon.decline(state, pid)
-        elif action == "auction_buy":
-            tycoon.auction_buy(state, pid)
-        elif action == "auction_skip":
-            tycoon.auction_skip(state, pid)
-        elif action == "upgrade":
-            tycoon.upgrade(state, pid, payload.get("tile_id"))
-        elif action == "trade":
-            tycoon.propose_trade(
-                state, pid, payload.get("target"),
-                payload.get("give_tile"), payload.get("take_tile"),
-            )
-        elif action == "accept_trade":
-            tycoon.accept_trade(state, pid)
-        elif action == "decline_trade":
-            tycoon.decline_trade(state, pid)
-        elif action == "shot":
-            tycoon.set_shot(state, pid, payload.get("shot"))
-        elif action == "plan":
-            tycoon.set_plan(state, pid, payload.get("plan"))
         else:
             raise ValueError(f"Unknown action: {action}")
         return "ok"
@@ -462,30 +437,33 @@ class TycoonHub:
     @staticmethod
     def _signature(room: TycoonRoom) -> str:
         state = room.state or {}
-        properties = [
-            [str(tile_id), prop.get("owner"), int(prop.get("level", 0) or 0)]
-            for tile_id, prop in sorted((state.get("properties") or {}).items())
+        keys = [
+            [str(key_id), key.get("distance")]
+            for key_id, key in sorted((state.get("keys") or {}).items())
         ]
-        franchises = [
+        blocks = [
+            [str(pos), block.get("owner")]
+            for pos, block in sorted((state.get("blocks") or {}).items())
+        ]
+        managers = [
             [
-                pid, int(f.get("runs", 0) or 0), int(f.get("wickets", 0) or 0),
-                bool(f.get("unlocked")), f.get("home_ground"),
-                int(f.get("laps", 0) or 0), bool(f.get("out")),
-                int(f.get("skipped", 0) or 0),
+                pid, int(m.get("fc", 0) or 0), int(m.get("runs", 0) or 0),
+                int(m.get("wickets", 0) or 0), bool(m.get("broke")),
+                bool(m.get("out")), int(m.get("finished_keys", 0) or 0),
             ]
-            for pid, f in sorted((state.get("franchises") or {}).items())
+            for pid, m in sorted((state.get("managers") or {}).items())
         ]
         return json.dumps([
-            state.get("phase"), state.get("turn"), state.get("contest"),
-            state.get("last_contest"), state.get("pending"), properties,
-            franchises, state.get("finished"),
+            state.get("phase"), state.get("turn"), state.get("dice"),
+            state.get("rolled"), state.get("extra_rolls"), state.get("pending"),
+            keys, blocks, managers, state.get("winner_id"), state.get("finished"),
         ], sort_keys=True, default=str)
 
     async def auto_room(self, room: TycoonRoom) -> None:
-        """Bots decide their own buys, trades and contest choices.
+        """Bots roll and answer their own purchase offers.
 
-        A bot never answers for a human: pending offers are addressed, and a
-        contest choice is only submitted by the bot who owns that side.
+        A bot never answers for a human: a pending buy is addressed to one
+        player and the engine refuses any other actor.
         """
         state = room.state
         if not state or state.get("finished"):
@@ -493,7 +471,7 @@ class TycoonHub:
         before = self._signature(room)
         bots = [
             pid for pid in (state.get("order") or [])
-            if (state.get("franchises") or {}).get(pid, {}).get("is_bot")
+            if (state.get("managers") or {}).get(pid, {}).get("is_bot")
         ]
         for _ in range(96):
             if state.get("finished"):
