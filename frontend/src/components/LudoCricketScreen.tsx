@@ -564,8 +564,9 @@ export function LudoCricketScreen() {
       ? 'Bowler block: rivals lose 1 wicket and pay 40 runs when they land here.'
       : 'Batsman block: rivals pay min(60, their FC) as FC and the same as runs.'
   } else if (pending) {
-    prompt = 'Resolve the pending decision first.'
-    hint = 'The board unlocks as soon as this choice is answered.'
+    const blocker = state.managers?.[String(pending.pid)]?.name || 'The current manager'
+    prompt = `${blocker} must buy or skip`
+    hint = `A ${roleLabel(pending.kind)} offer for ${num(pending.price)} FC is holding the turn.`
   } else if (isMyTurn && out) {
     prompt = 'You are out — pass the turn'
     hint = 'The server skips this turn; the race ends when a manager gets all four keys home.'

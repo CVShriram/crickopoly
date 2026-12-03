@@ -369,27 +369,48 @@ class TycoonHub:
     def __init__(self) -> None:
         self.connections: dict[str, WebSocket] = {}
 
+    def _drop(self, pid: str, websocket: WebSocket) -> None:
+        """Forget a connection only if it is still the registered one.
+
+        A reconnect registers a fresh socket before the old half-open socket
+        notices it is gone. Dropping blindly would delete the live connection
+        and the player would stop receiving updates — they could still send
+        actions on the open socket, but could never see the new state.
+        """
+        if self.connections.get(pid) is websocket:
+            self.connections.pop(pid, None)
+
     async def broadcast(self, room: TycoonRoom) -> None:
-        update = {
-            "type": "update",
-            "server_time": time.time(),
-        }
-        dead: list[str] = []
+        dead: list[tuple[str, WebSocket]] = []
         for pid, ws in list(self.connections.items()):
             if pid not in room.members and not (room.state and pid in room.state.get("managers", {})):
                 continue
-            update["state"] = room.snapshot(pid)
-            update["you"] = pid
-            update["events"] = [
-                {"type": e.get("kind", "info"), "text": e.get("text", "")}
-                for e in (room.state or {}).get("events", [])[-5:]
-            ]
+            update = {
+                "type": "update",
+                "server_time": time.time(),
+                "state": room.snapshot(pid),
+                "you": pid,
+                "events": [
+                    {"type": e.get("kind", "info"), "text": e.get("text", "")}
+                    for e in (room.state or {}).get("events", [])[-5:]
+                ],
+            }
             try:
                 await ws.send_json(update)
             except Exception:
-                dead.append(pid)
-        for pid in dead:
-            self.connections.pop(pid, None)
+                dead.append((pid, ws))
+        for pid, ws in dead:
+            self._drop(pid, ws)
+
+    async def _persist_and_broadcast(self, room: TycoonRoom) -> None:
+        """Save best-effort, but always push the authoritative snapshot."""
+        try:
+            _save(room)
+        except Exception:
+            # The in-memory room is authoritative. A persistence hiccup must
+            # not stop players from seeing the move, or the table freezes.
+            pass
+        await self.broadcast(room)
 
     def dispatch(self, room: TycoonRoom, pid: str, action: str, payload: dict) -> str:
         state = room.state
@@ -518,16 +539,28 @@ class TycoonHub:
         try:
             while True:
                 message = await websocket.receive_json()
+                action = message.get("action", "")
+                before = self._signature(room)
                 try:
-                    self.dispatch(room, token, message.get("action", ""), message)
-                    _save(room)
-                    await self.broadcast(room)
+                    self.dispatch(room, token, action, message)
                 except Exception as exc:
                     await websocket.send_json({"type": "error", "message": str(exc)})
+                    # A rejected action should not mutate the room, but if it
+                    # did (for example a logged refusal) the other players
+                    # still need the resulting snapshot.
+                    if self._signature(room) != before:
+                        await self._persist_and_broadcast(room)
+                    continue
+                if action == "ping":
+                    # Heartbeats refresh every client's snapshot; they must not
+                    # rewrite the whole room to the database every few seconds.
+                    await self.broadcast(room)
+                else:
+                    await self._persist_and_broadcast(room)
         except WebSocketDisconnect:
             pass
         finally:
-            self.connections.pop(token, None)
+            self._drop(token, websocket)
 
 
 hub = TycoonHub()

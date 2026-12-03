@@ -324,6 +324,9 @@ How it works:
   Set them only if the React app is hosted separately from the API.
 - Match history and the global leaderboard are written to PostgreSQL, so they
   survive web-service restarts. Active rooms are restored from the same store.
+- A player's WebSocket is re-registered on reconnect. Closing an older
+  half-open socket must never evict the newer one, and clients heartbeat plus
+  resync so a phone that slept cannot leave the table on a stale turn.
 
 Final publish still requires a Render account/repository connection or a
 Render API token; the local configuration is complete.

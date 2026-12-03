@@ -178,6 +178,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [app, dispatch] = useReducer(reducer, initial)
   const socketRef = useRef<GameSocket | null>(null)
   const sessionRef = useRef<Session | null>(app.session)
+  const lastMessage = useRef(Date.now())
   sessionRef.current = app.session
 
   const refreshSaved = async () => {
@@ -191,9 +192,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const connect = (session: Session) => {
     socketRef.current?.close()
+    lastMessage.current = Date.now()
     const socket = new GameSocket(
       session.code, session.playerId,
       message => {
+        lastMessage.current = Date.now()
         if (message.type === 'update') {
           dispatch({ type: 'STATE', state: message.state })
           const events: GameEvent[] = message.events || []
@@ -231,9 +234,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const sessionPlayer = app.session?.playerId
   useEffect(() => {
     if (!sessionCode || !sessionPlayer) return
+    lastMessage.current = Date.now()
     connect({ code: sessionCode, playerId: sessionPlayer,
               name: app.session!.name, avatar: app.session!.avatar, color: app.session!.color })
     return () => { socketRef.current?.close(); socketRef.current = null }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionCode, sessionPlayer])
+
+  // Keep the socket honest. A half-open mobile connection can stay silent for
+  // minutes: actions still leave the phone but no update comes back, so the
+  // board freezes. A ping makes the server broadcast a snapshot; if nothing
+  // arrives for a while, rebuild the socket so it is re-registered server-side.
+  useEffect(() => {
+    if (!sessionCode || !sessionPlayer) return
+    const timer = window.setInterval(() => {
+      const socket = socketRef.current
+      if (!socket) return
+      if (Date.now() - lastMessage.current > 45_000) {
+        const session = sessionRef.current
+        if (session) connect(session)
+        return
+      }
+      socket.send('ping', {})
+    }, 15_000)
+    return () => window.clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionCode, sessionPlayer])
 

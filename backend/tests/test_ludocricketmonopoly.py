@@ -9,6 +9,7 @@ import uuid
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from app import persistence as db
 from app.game import data52, ludocricketmonopoly as tycoon
@@ -522,6 +523,113 @@ def test_signature_tracks_keys_blocks_managers_and_auto_room_skips_humans(monkey
     assert any(key["distance"] >= 0 for key in state["keys"].values()
                if key["owner"] == state["order"][0])
     assert state["current_player_id"] in state["order"]
+
+
+def test_reconnect_does_not_lose_the_live_socket():
+    """A late close from an old socket must not evict the reconnected one."""
+    token = "reconnect-token"
+    previous = hub.connections.get(token)
+    old_socket = object()
+    new_socket = object()
+    try:
+        hub.connections[token] = old_socket
+        # The client reconnects: the fresh socket replaces the half-open one.
+        hub.connections[token] = new_socket
+        # Only now does the old socket notice it is gone.
+        hub._drop(token, old_socket)
+        assert hub.connections.get(token) is new_socket
+        hub._drop(token, new_socket)
+        assert token not in hub.connections
+    finally:
+        if previous is None:
+            hub.connections.pop(token, None)
+        else:
+            hub.connections[token] = previous
+
+
+def test_connect_race_keeps_the_newest_socket_registered():
+    class BlockingSocket:
+        def __init__(self) -> None:
+            self.gate = asyncio.Event()
+            self.sent: list[dict] = []
+
+        async def accept(self) -> None:
+            pass
+
+        async def send_json(self, message: dict) -> None:
+            self.sent.append(message)
+
+        async def receive_json(self) -> dict:
+            await self.gate.wait()
+            raise WebSocketDisconnect()
+
+        async def close(self, code: int = 1000) -> None:
+            pass
+
+    code = f"RACE{uuid.uuid4().hex[:4].upper()}"
+    room_id = f"race-{uuid.uuid4().hex[:8]}"
+    room = TycoonRoom(room_id, code, "p0")
+    room.state = tycoon.new_state(lobby(code, 2))
+    room.lobby["members"] = dict(room.state["managers"])
+    manager.rooms[room_id] = room
+    manager.codes[code] = room_id
+    old = BlockingSocket()
+    new = BlockingSocket()
+
+    async def scenario() -> None:
+        old_task = asyncio.create_task(hub.connect(old, code, "p0"))
+        for _ in range(50):
+            if hub.connections.get("p0") is old:
+                break
+            await asyncio.sleep(0)
+        new_task = asyncio.create_task(hub.connect(new, code, "p0"))
+        for _ in range(50):
+            if hub.connections.get("p0") is new:
+                break
+            await asyncio.sleep(0)
+        # The original socket finally times out *after* the reconnect.
+        old.gate.set()
+        await asyncio.wait_for(old_task, timeout=2)
+        assert hub.connections.get("p0") is new
+        assert new.sent and new.sent[0]["type"] == "update"
+        new.gate.set()
+        await asyncio.wait_for(new_task, timeout=2)
+        assert "p0" not in hub.connections
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        manager.rooms.pop(room_id, None)
+        manager.codes.pop(code, None)
+        hub.connections.pop("p0", None)
+
+
+def test_broadcast_drops_only_the_socket_that_failed():
+    class FakeSocket:
+        def __init__(self, fail: bool = False) -> None:
+            self.fail = fail
+            self.sent: list[dict] = []
+
+        async def send_json(self, message: dict) -> None:
+            if self.fail:
+                raise RuntimeError("socket is gone")
+            self.sent.append(message)
+
+    room = TycoonRoom("drop-room", "DROP1", "p0")
+    room.state = tycoon.new_state(lobby("DROP", 2))
+    good = FakeSocket()
+    bad = FakeSocket(fail=True)
+    hub.connections["p0"] = good
+    hub.connections["p1"] = bad
+    try:
+        asyncio.run(hub.broadcast(room))
+        assert hub.connections.get("p0") is good
+        assert "p1" not in hub.connections
+        assert good.sent and good.sent[0]["type"] == "update"
+        assert good.sent[0]["you"] == "p0"
+    finally:
+        hub.connections.pop("p0", None)
+        hub.connections.pop("p1", None)
 
 
 def test_saved_summaries_hide_old_rulesets_and_host_overrides_are_room_local():
